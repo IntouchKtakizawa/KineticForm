@@ -4,7 +4,7 @@ export type SetLog = {
   weight: string;
   rpe?: string;
   completed: boolean;
-  kind?: 'warmup' | 'working';
+  kind?: "warmup" | "working";
 };
 
 export type Exercise = {
@@ -23,7 +23,7 @@ export type Exercise = {
   notes?: string;
   durationMinutes?: number;
   distanceKm?: number;
-  importConfidence?: 'matched' | 'unmatched';
+  importConfidence?: "matched" | "unmatched";
   originalText?: string;
 };
 
@@ -63,7 +63,14 @@ export type WorkoutTemplate = {
   description: string;
   weeklyGoal: number;
   plans: WorkoutPlan[];
-  schedule: { day: number; label: string; planId?: string; duration: string; optional?: boolean; rest?: boolean }[];
+  schedule: {
+    day: number;
+    label: string;
+    planId?: string;
+    duration: string;
+    optional?: boolean;
+    rest?: boolean;
+  }[];
   progression: string[];
   restGuidance: string[];
 };
@@ -78,7 +85,7 @@ export type WorkoutPlan = {
   createdAt?: number;
 };
 
-export type ScheduleStatus = 'upcoming' | 'completed' | 'missed';
+export type ScheduleStatus = "upcoming" | "completed" | "missed";
 
 export type ScheduledWorkout = {
   id: string;
@@ -86,7 +93,7 @@ export type ScheduledWorkout = {
   title: string;
   startISO: string;
   durationMinutes: number;
-  recurrence: 'none' | 'weekly';
+  recurrence: "none" | "weekly";
   weekdays?: number[];
   status: ScheduleStatus;
   optional?: boolean;
@@ -137,7 +144,7 @@ export type WorkoutState = {
   history: WorkoutSession[];
   displayName: string;
   profile: UserProfile;
-  weightUnit: 'kg' | 'lb';
+  weightUnit: "kg" | "lb";
   plans: WorkoutPlan[];
   customExercises: ExerciseDefinition[];
   schedule: ScheduledWorkout[];
@@ -153,7 +160,7 @@ export type WorkoutState = {
 };
 
 export type KineticFormBackup = {
-  app: 'KineticForm';
+  app: "KineticForm";
   schemaVersion: 3 | 4;
   exportedAt: string;
   data: WorkoutState;
