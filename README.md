@@ -4,6 +4,10 @@ KineticForm is a mobile-first workout planning and tracking platform built with 
 
 Calendar integration is app-managed rather than two-way synchronization: KineticForm creates and updates events linked to local sessions, but edits made directly in Google Calendar do not automatically return to KineticForm.
 
+[Open the web app](https://intouchktakizawa.github.io/KineticForm/)
+
+**Status:** personal project under active development. This is a local workout tool; data is not backed up to a cloud account. Use the versioned JSON backup before moving devices or clearing browser/app storage.
+
 ## Current features
 
 - Today view with a clear planned workout and resumable active session
@@ -12,7 +16,7 @@ Calendar integration is app-managed rather than two-way synchronization: Kinetic
 - Persistent workout-in-progress and completed-session data
 - Progress dashboard with volume trend and workout history
 - Local preferences for weight units
-- Dedicated iOS and Android project configuration
+- Expo configuration for iOS, Android, and web
 - Integrated workout schedule with recurring days, completion state, and one-tap workout launch
 - Optional Google Calendar OAuth sync plus a no-account Google Calendar handoff
 - Searchable 47-exercise library with filters, details, history, and custom exercises
@@ -41,13 +45,17 @@ No account, network connection, subscription, or backend is required. Workout da
 ## Run locally
 
 ```bash
-npm install
-npx expo start
+git clone https://github.com/IntouchKtakizawa/KineticForm.git
+cd KineticForm
+npm ci
+npm start
 ```
 
 Then scan the QR code with Expo Go, or press `i`, `a`, or `w` for iOS, Android, or web.
 
-The public web build is deployed to GitHub Pages at `https://intouchktakizawa.github.io/KineticForm/`.
+To start the web development version, run `npm run web`. To create a static web build, run `npm run build:web`. Use a Node.js version compatible with the Expo SDK declared in `package.json`.
+
+Direct Google Calendar OAuth is implemented for the web build. Native Calendar sync is not implied by the iOS/Android configuration.
 
 ## Quality checks
 
@@ -62,8 +70,12 @@ npx expo-doctor
 - `src/app` — Expo Router screens and navigation
 - `src/components` — reusable interface components
 - `src/store` — local workout state and persistence
-- `src/data` — workout plans and starter progress data
+- `src/data` — exercise catalog and workout templates
 - `src/types` — shared workout data types
 - `src/constants` — visual design tokens
 
 The store and data models are separated from the screens so a future backend can replace local persistence without rebuilding the interface.
+
+## License
+
+[MIT](LICENSE). Dependencies retain their own licenses.
