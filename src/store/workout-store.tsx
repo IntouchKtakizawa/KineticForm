@@ -684,7 +684,7 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
               entry.id === item.id ||
               Boolean(
                 item.googleEventId &&
-                  entry.googleEventId === item.googleEventId,
+                entry.googleEventId === item.googleEventId,
               ),
           )?.id;
           return {
