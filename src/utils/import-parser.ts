@@ -15,6 +15,8 @@ function matchExercise(name: string) {
     .toLowerCase()
     .replace(/[^a-z0-9 ]/g, "")
     .trim();
+  // Very short names ("a", "") would partially match almost anything.
+  if (normalized.length < 3) return undefined;
   return (
     exerciseLibrary.find((exercise) =>
       [exercise.name, ...(exercise.aliases ?? [])].some(
@@ -50,9 +52,13 @@ export function parseWorkoutText(text: string): ParsedWorkout[] {
     if (setMatch) {
       const rawName = line
         .slice(0, setMatch.index)
-        .replace(/[—–-]+\s*$/, "")
+        .replace(/^[\s\-•*\d.)]+(?=[a-z])/i, "")
+        .replace(/[—–:-]+\s*$/, "")
         .trim();
+      // "3x10" with no exercise name cannot be imported meaningfully.
+      if (!rawName) continue;
       const [, sets, reps] = setMatch;
+      if (Number(sets) < 1 || Number(sets) > 20) continue;
       const weightMatch = line.match(/(\d+(?:\.\d+)?)\s*(kg|lb)\b/i);
       const restMatch = line.match(
         /(\d+)\s*(sec|seconds|min|minutes)\s*(?:rest)?/i,

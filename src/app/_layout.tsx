@@ -49,6 +49,10 @@ export default function RootLayout() {
           options={{ animation: "slide_from_bottom" }}
         />
         <Stack.Screen
+          name="progress"
+          options={{ animation: "slide_from_right" }}
+        />
+        <Stack.Screen
           name="backup"
           options={{ animation: "slide_from_right" }}
         />

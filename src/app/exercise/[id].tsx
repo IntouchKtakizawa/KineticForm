@@ -5,21 +5,39 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, radius, spacing } from "@/constants/theme";
 import { exerciseLibrary } from "@/data/exercises";
+import { formatNumber, numberOrZero } from "@/lib/numbers";
+import { convertWeight } from "@/lib/units";
 import { useWorkout } from "@/store/workout-store";
 
 export default function ExerciseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { customExercises, history } = useWorkout();
+  const { customExercises, history, weightUnit } = useWorkout();
   const exercise = [...customExercises, ...exerciseLibrary].find(
     (item) => item.id === id,
   );
   if (!exercise) return null;
   const previous = history
     .flatMap((session) =>
-      session.exercises.map((item) => ({ ...item, date: session.completedAt })),
+      session.exercises.map((item) => ({
+        ...item,
+        date: session.completedAt,
+        unit: session.weightUnit ?? weightUnit,
+      })),
     )
-    .filter((item) => item.name === exercise.name)
-    .slice(0, 3);
+    .filter(
+      (item) =>
+        item.name === exercise.name && item.logs.some((set) => set.completed),
+    )
+    .slice(0, 5);
+  const bestWeight = (item: (typeof previous)[number]) =>
+    Math.max(
+      0,
+      ...item.logs
+        .filter((set) => set.completed && set.kind !== "warmup")
+        .map((set) =>
+          convertWeight(numberOrZero(set.weight), item.unit, weightUnit),
+        ),
+    );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -152,9 +170,10 @@ export default function ExerciseDetailScreen() {
                   {new Date(item.date).toLocaleDateString()}
                 </Text>
                 <Text style={styles.historyValue}>
-                  {item.logs.filter((set) => set.completed).length} sets · best{" "}
-                  {Math.max(...item.logs.map((set) => Number(set.weight) || 0))}{" "}
-                  kg
+                  {item.logs.filter((set) => set.completed).length} sets
+                  {bestWeight(item)
+                    ? ` · best ${formatNumber(bestWeight(item))} ${weightUnit}`
+                    : ""}
                 </Text>
               </View>
             ))
