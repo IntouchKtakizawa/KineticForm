@@ -112,6 +112,8 @@ export type ActiveWorkout = {
   pausedRestSeconds?: number | null;
   scheduledWorkoutId?: string;
   notes?: string;
+  /** Unit the weights in this workout were entered in (added in schema 5). */
+  weightUnit?: "kg" | "lb";
   exercises: ActiveExercise[];
 };
 
@@ -125,6 +127,10 @@ export type WorkoutSession = {
   totalVolume: number;
   completedSets: number;
   notes?: string;
+  /** Unit the weights in this session were recorded in (added in schema 5). */
+  weightUnit?: "kg" | "lb";
+  /** Start time, kept so history can show when a session began. */
+  startedAt?: number;
   exercises: ActiveExercise[];
 };
 
@@ -139,7 +145,7 @@ export type UserProfile = {
 };
 
 export type WorkoutState = {
-  schemaVersion: 4;
+  schemaVersion: 5;
   activeWorkout: ActiveWorkout | null;
   history: WorkoutSession[];
   displayName: string;
@@ -161,7 +167,7 @@ export type WorkoutState = {
 
 export type KineticFormBackup = {
   app: "KineticForm";
-  schemaVersion: 3 | 4;
+  schemaVersion: 3 | 4 | 5;
   exportedAt: string;
   data: WorkoutState;
 };

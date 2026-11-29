@@ -44,15 +44,21 @@ export default function BackupScreen() {
     if (result.canceled) return;
     try {
       const asset = result.assets[0];
-      const backup = validateBackup(
-        JSON.parse(
-          await readBackupFile({
-            uri: asset.uri,
-            file: "file" in asset ? asset.file : undefined,
-          }),
-        ),
-      );
-      setPending(backup);
+      if (asset.size && asset.size > 50 * 1024 * 1024)
+        throw new Error("This file is too large to be a KineticForm backup.");
+      const text = await readBackupFile({
+        uri: asset.uri,
+        file: "file" in asset ? asset.file : undefined,
+      });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error(
+          "This file is not valid JSON. It may be damaged, or it is not a KineticForm backup.",
+        );
+      }
+      setPending(validateBackup(parsed));
     } catch (error) {
       showMessage(
         "Backup not accepted",
@@ -63,13 +69,29 @@ export default function BackupScreen() {
   const apply = async (mode: "merge" | "replace") => {
     if (!pending) return;
     const run = () => {
-      restoreBackup(pending, mode);
+      let skipped = 0;
+      try {
+        skipped = restoreBackup(pending, mode);
+      } catch (error) {
+        showMessage(
+          "Restore failed",
+          `${error instanceof Error ? error.message : "The backup could not be applied."} Nothing was changed.`,
+        );
+        return;
+      }
       setPending(null);
       showMessage(
         "Restore complete",
-        mode === "merge"
-          ? "New and matching records were merged by ID."
-          : "Your current data was replaced with the backup.",
+        [
+          mode === "merge"
+            ? "New records were added and matching records updated. Nothing on this device was deleted."
+            : "Your current data was replaced with the backup.",
+          skipped
+            ? `${skipped} unreadable record${skipped === 1 ? " was" : "s were"} skipped.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
     };
     if (mode !== "replace") return run();

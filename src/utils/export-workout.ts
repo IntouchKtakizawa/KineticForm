@@ -27,7 +27,17 @@ export function workoutDocumentHtml(
 
 export function historyCsv(history: WorkoutSession[]) {
   const cells = (values: (string | number | boolean)[]) =>
-    values.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",");
+    values
+      .map((value) => {
+        // Prefix formula-like text so spreadsheets do not execute it.
+        const text = String(value);
+        const safe =
+          /^[=+\-@\t\r]/.test(text) && Number.isNaN(Number(text))
+            ? `'${text}`
+            : text;
+        return `"${safe.replace(/"/g, '""')}"`;
+      })
+      .join(",");
   const rows = [
     cells([
       "date",
@@ -40,6 +50,7 @@ export function historyCsv(history: WorkoutSession[]) {
       "weight_or_distance",
       "rpe",
       "completed",
+      "weight_unit",
     ]),
   ];
   history.forEach((session) =>
@@ -57,6 +68,7 @@ export function historyCsv(history: WorkoutSession[]) {
             set.weight,
             set.rpe ?? "",
             set.completed,
+            exercise.type === "Cardio" ? "km" : (session.weightUnit ?? ""),
           ]),
         ),
       ),
@@ -76,8 +88,10 @@ export function downloadHistoryCsv(history: WorkoutSession[]) {
   const link = document.createElement("a");
   link.href = url;
   link.download = `kineticform-history-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 export async function exportWorkoutPdf(

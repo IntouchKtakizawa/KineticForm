@@ -12,7 +12,25 @@ import {
 } from "react";
 
 import { workoutCatalog } from "@/data/workout-catalog";
+import { createId } from "@/lib/ids";
+import { createPersister, loadState } from "@/lib/persistence";
 import {
+  addSetToExercise,
+  advanceRecurringWorkout,
+  applyFinishedSession,
+  buildActiveWorkout,
+  buildSession,
+  createInitialState,
+  findPreviousExercise,
+  mergeById,
+  previousWorkingSets,
+  restoreFromBackup,
+  substituteInExercise,
+  toggleSetCompletion,
+  validateBackup,
+} from "@/lib/workout-logic";
+import {
+  ActiveExercise,
   ActiveWorkout,
   ExerciseDefinition,
   KineticFormBackup,
@@ -25,11 +43,12 @@ import {
   WorkoutTemplate,
 } from "@/types/workout";
 
-const STORAGE_KEY = "@kineticform/workout-state-v3";
-const LEGACY_KEY = "@kineticform/workout-state-v2";
 type RestoreMode = "merge" | "replace";
 type WorkoutContextValue = WorkoutState & {
   hydrated: boolean;
+  /** Messages about storage problems or recovered data, shown on Today. */
+  storageNotices: string[];
+  dismissStorageNotices: () => void;
   startWorkout: (planId?: string, scheduledWorkoutId?: string) => void;
   updateSet: (
     exerciseId: string,
@@ -57,6 +76,7 @@ type WorkoutContextValue = WorkoutState & {
   resetRest: (seconds: number) => void;
   finishWorkout: () => WorkoutSession | null;
   discardWorkout: () => void;
+  deleteSession: (id: string) => void;
   setDisplayName: (name: string) => void;
   updateProfile: (profile: UserProfile, displayName: string) => void;
   toggleWeightUnit: () => void;
@@ -71,155 +91,71 @@ type WorkoutContextValue = WorkoutState & {
   importTemplate: (template: WorkoutTemplate) => void;
   completeOnboarding: (preferences: WorkoutState["preferences"]) => void;
   createBackup: () => KineticFormBackup;
-  restoreBackup: (backup: KineticFormBackup, mode: RestoreMode) => void;
+  /** Returns the number of unreadable records that were skipped. */
+  restoreBackup: (backup: unknown, mode: RestoreMode) => number;
 };
 
 const starterPlan =
   workoutCatalog.find((item) => item.plan.id === "catalog-dumbbell-full-body")
     ?.plan ?? workoutCatalog[0].plan;
-const initialSchedule: ScheduledWorkout[] = [];
-const defaultPreferences: WorkoutState["preferences"] = {
-  goal: "Build strength",
-  experience: "Some experience",
-  equipment: ["Bodyweight", "Dumbbells"],
-  trainingDays: [1, 3, 5],
-  sessionMinutes: 45,
-};
-const defaultProfile: UserProfile = {
-  avatarEmoji: "🏋️",
-  activityLevel: "Moderately active",
-  goalNote: "",
-};
-const initialState: WorkoutState = {
-  schemaVersion: 4,
-  activeWorkout: null,
-  history: [],
-  displayName: "Athlete",
-  profile: defaultProfile,
-  weightUnit: "kg",
-  plans: [starterPlan],
-  customExercises: [],
-  schedule: initialSchedule,
-  programs: [],
-  onboardingComplete: false,
-  preferences: defaultPreferences,
-};
+const initialState = createInitialState(starterPlan);
 const WorkoutContext = createContext<WorkoutContextValue | null>(null);
 
-function migrate(saved: Partial<WorkoutState>): WorkoutState {
-  return {
-    ...initialState,
-    ...saved,
-    schemaVersion: 4,
-    plans: saved.plans?.length ? saved.plans : [starterPlan],
-    schedule: saved.schedule ?? initialSchedule,
-    customExercises: saved.customExercises ?? [],
-    programs: saved.programs ?? [],
-    profile: { ...defaultProfile, ...(saved.profile ?? {}) },
-    preferences: { ...defaultPreferences, ...(saved.preferences ?? {}) },
-  };
-}
-function buildActiveWorkout(
-  plan: WorkoutPlan,
-  scheduledWorkoutId?: string,
-): ActiveWorkout {
-  const stamp = Date.now();
-  return {
-    id: `workout-${stamp}`,
-    planId: plan.id,
-    name: plan.name,
-    startedAt: stamp,
-    restEndAt: null,
-    pausedRestSeconds: null,
-    scheduledWorkoutId,
-    notes: "",
-    exercises: plan.exercises.map((exercise) => ({
-      ...exercise,
-      logs: Array.from(
-        { length: exercise.type === "Cardio" ? 1 : exercise.sets },
-        (_, index) => ({
-          id: `${exercise.id}-${stamp}-${index}`,
-          reps: exercise.durationMinutes
-            ? String(exercise.durationMinutes)
-            : "",
-          weight:
-            exercise.type === "Cardio"
-              ? String(exercise.distanceKm ?? "")
-              : String(exercise.suggestedWeight || ""),
-          rpe: "",
-          completed: false,
-          kind: "working" as const,
-        }),
-      ),
-    })),
-  };
-}
-const mergeById = <T extends { id: string }>(current: T[], incoming: T[]) =>
-  Array.from(
-    new Map([...current, ...incoming].map((item) => [item.id, item])).values(),
-  );
-function advanceRecurringWorkout(item: ScheduledWorkout): ScheduledWorkout {
-  if (item.recurrence !== "weekly") return { ...item, status: "completed" };
-  const currentStart = new Date(item.startISO);
-  const weekdays = item.weekdays?.length
-    ? [...item.weekdays].sort((a, b) => a - b)
-    : [currentStart.getDay()];
-  const nextStart = new Date(currentStart);
-  do {
-    const nextDay = weekdays
-      .map((day) => (day - nextStart.getDay() + 7) % 7 || 7)
-      .sort((a, b) => a - b)[0];
-    nextStart.setDate(nextStart.getDate() + nextDay);
-  } while (nextStart.getTime() <= Date.now());
-  return { ...item, startISO: nextStart.toISOString(), status: "upcoming" };
-}
-export function validateBackup(value: unknown): KineticFormBackup {
-  if (!value || typeof value !== "object")
-    throw new Error("This file is not a KineticForm backup.");
-  const backup = value as Partial<KineticFormBackup>;
-  if (
-    backup.app !== "KineticForm" ||
-    ![3, 4].includes(backup.schemaVersion ?? 0) ||
-    !backup.data ||
-    !Array.isArray(backup.data.plans) ||
-    !Array.isArray(backup.data.history) ||
-    !Array.isArray(backup.data.schedule)
-  )
-    throw new Error("This backup is invalid or uses an unsupported version.");
-  return backup as KineticFormBackup;
-}
+/** Re-exported for screens that validate a file before showing a preview. */
+export { validateBackup };
 
 export function WorkoutProvider({ children }: PropsWithChildren) {
   const [state, setState] = useState<WorkoutState>(initialState);
   const [hydrated, setHydrated] = useState(false);
-  const finishing = useRef(false);
+  const [writable, setWritable] = useState(false);
+  const [storageNotices, setStorageNotices] = useState<string[]>([]);
+  const stateRef = useRef(state);
+  const finishingId = useRef<string | null>(null);
+  const persist = useMemo(
+    () =>
+      createPersister(AsyncStorage, () =>
+        setStorageNotices((current) =>
+          current.some((item) => item.startsWith("Saving failed"))
+            ? current
+            : [
+                ...current,
+                "Saving failed. Your device storage may be full. Download a backup from Me → Backup before closing the app.",
+              ],
+        ),
+      ),
+    [],
+  );
   useEffect(() => {
-    (async () => {
-      try {
-        const stored =
-          (await AsyncStorage.getItem(STORAGE_KEY)) ??
-          (await AsyncStorage.getItem(LEGACY_KEY));
-        if (stored) setState(migrate(JSON.parse(stored)));
-      } finally {
-        setHydrated(true);
-      }
-    })();
+    let cancelled = false;
+    loadState(AsyncStorage, starterPlan).then((result) => {
+      if (cancelled) return;
+      setState(result.state);
+      setWritable(result.writable);
+      setStorageNotices(result.notices);
+      setHydrated(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   useEffect(() => {
-    if (hydrated) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [hydrated, state]);
+    stateRef.current = state;
+    if (hydrated && writable) persist(state);
+  }, [hydrated, writable, state, persist]);
   const startWorkout = useCallback(
     (planId = starterPlan.id, scheduledWorkoutId?: string) => {
       setState((current) => {
+        if (current.activeWorkout) return current;
         const plan =
           current.plans.find((item) => item.id === planId) ??
           current.plans[0] ??
           starterPlan;
         return {
           ...current,
-          activeWorkout:
-            current.activeWorkout ??
-            buildActiveWorkout(plan, scheduledWorkoutId),
+          activeWorkout: buildActiveWorkout(plan, {
+            scheduledWorkoutId,
+            weightUnit: current.weightUnit,
+          }),
         };
       });
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -227,26 +163,26 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
     [],
   );
   const patchActive = useCallback(
-    (recipe: (active: ActiveWorkout) => ActiveWorkout) =>
-      setState((current) => ({
-        ...current,
-        activeWorkout: current.activeWorkout
-          ? recipe(current.activeWorkout)
-          : null,
-      })),
+    (recipe: (active: ActiveWorkout, state: WorkoutState) => ActiveWorkout) =>
+      setState((current) =>
+        current.activeWorkout
+          ? {
+              ...current,
+              activeWorkout: recipe(current.activeWorkout, current),
+            }
+          : current,
+      ),
     [],
   );
   const patchExercise = useCallback(
     (
       exerciseId: string,
-      recipe: (
-        exercise: ActiveWorkout["exercises"][number],
-      ) => ActiveWorkout["exercises"][number],
+      recipe: (exercise: ActiveExercise, state: WorkoutState) => ActiveExercise,
     ) =>
-      patchActive((active) => ({
+      patchActive((active, current) => ({
         ...active,
         exercises: active.exercises.map((exercise) =>
-          exercise.id === exerciseId ? recipe(exercise) : exercise,
+          exercise.id === exerciseId ? recipe(exercise, current) : exercise,
         ),
       })),
     [patchActive],
@@ -272,22 +208,16 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
   );
   const toggleSet = useCallback(
     (exerciseId: string, setId: string) => {
-      patchExercise(exerciseId, (exercise) => ({
-        ...exercise,
-        logs: exercise.logs.map((set) =>
-          set.id === setId
-            ? {
-                ...set,
-                completed: !set.completed,
-                reps:
-                  set.reps ||
-                  (exercise.type === "Cardio"
-                    ? String(exercise.durationMinutes ?? "")
-                    : exercise.repTarget.split("–")[0]),
-              }
-            : set,
+      patchExercise(exerciseId, (exercise, current) =>
+        toggleSetCompletion(
+          exercise,
+          setId,
+          previousWorkingSets(
+            findPreviousExercise(current.history, exercise.name),
+            current.activeWorkout?.weightUnit ?? current.weightUnit,
+          ),
         ),
-      }));
+      );
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     },
     [patchExercise],
@@ -304,23 +234,9 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
   );
   const addSet = useCallback(
     (exerciseId: string, copyPrevious = false) =>
-      patchExercise(exerciseId, (exercise) => {
-        const previous = exercise.logs.at(-1);
-        return {
-          ...exercise,
-          logs: [
-            ...exercise.logs,
-            {
-              id: `${exerciseId}-${Date.now()}`,
-              reps: copyPrevious ? (previous?.reps ?? "") : "",
-              weight: copyPrevious ? (previous?.weight ?? "") : "",
-              rpe: copyPrevious ? (previous?.rpe ?? "") : "",
-              completed: false,
-              kind: previous?.kind ?? "working",
-            },
-          ],
-        };
-      }),
+      patchExercise(exerciseId, (exercise) =>
+        addSetToExercise(exercise, copyPrevious),
+      ),
     [patchExercise],
   );
   const removeSet = useCallback(
@@ -346,23 +262,16 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
   );
   const substituteExercise = useCallback(
     (exerciseId: string, definition: ExerciseDefinition) =>
-      patchExercise(exerciseId, (exercise) => ({
-        ...exercise,
-        name: definition.name,
-        muscle: definition.primaryMuscle,
-        equipment: definition.equipment,
-        type: definition.type,
-        movement: definition.movement,
-        notes: `Substituted for ${exercise.name}.`,
-        logs: exercise.logs.map((set) => ({ ...set, weight: "" })),
-      })),
+      patchExercise(exerciseId, (exercise) =>
+        substituteInExercise(exercise, definition),
+      ),
     [patchExercise],
   );
   const startRest = useCallback(
     (seconds: number) =>
       patchActive((active) => ({
         ...active,
-        restEndAt: Date.now() + seconds * 1000,
+        restEndAt: Date.now() + Math.max(0, seconds) * 1000,
         pausedRestSeconds: null,
       })),
     [patchActive],
@@ -398,75 +307,25 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
       })),
     [patchActive],
   );
-  const resetRest = useCallback(
-    (seconds: number) =>
-      patchActive((active) => ({
-        ...active,
-        restEndAt: Date.now() + seconds * 1000,
-        pausedRestSeconds: null,
-      })),
-    [patchActive],
-  );
+  const resetRest = startRest;
   const finishWorkout = useCallback(() => {
-    if (finishing.current) return null;
-    finishing.current = true;
-    let completed: WorkoutSession | null = null;
-    setState((current) => {
-      if (!current.activeWorkout) return current;
-      const active = current.activeWorkout;
-      const logs = active.exercises.flatMap((exercise) => exercise.logs);
-      const volume = active.exercises.reduce(
-        (sum, exercise) =>
-          sum +
-          exercise.logs.reduce(
-            (exerciseSum, set) =>
-              set.completed && set.kind !== "warmup"
-                ? exerciseSum + Number(set.reps || 0) * Number(set.weight || 0)
-                : exerciseSum,
-            0,
-          ),
-        0,
-      );
-      completed = {
-        ...active,
-        completedAt: Date.now(),
-        durationSeconds: Math.max(
-          60,
-          Math.round((Date.now() - active.startedAt) / 1000),
-        ),
-        totalVolume: Math.round(volume),
-        completedSets: logs.filter((set) => set.completed).length,
-      };
-      const scheduledId =
-        active.scheduledWorkoutId ??
-        current.schedule
-          .filter(
-            (item) =>
-              item.planId === active.planId && item.status === "upcoming",
-          )
-          .sort(
-            (a, b) =>
-              Math.abs(new Date(a.startISO).getTime() - active.startedAt) -
-              Math.abs(new Date(b.startISO).getTime() - active.startedAt),
-          )[0]?.id;
-      return {
-        ...current,
-        activeWorkout: null,
-        history: [
-          completed,
-          ...current.history.filter((item) => item.id !== completed?.id),
-        ],
-        schedule: current.schedule.map((item) =>
-          item.id === scheduledId ? advanceRecurringWorkout(item) : item,
-        ),
-      };
-    });
-    queueMicrotask(() => {
-      finishing.current = false;
-    });
+    const active = stateRef.current.activeWorkout;
+    if (!active || finishingId.current === active.id) return null;
+    finishingId.current = active.id;
+    const now = Date.now();
+    const session = buildSession(active, now);
+    setState((current) => applyFinishedSession(current, session, now));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    return completed;
+    return session;
   }, []);
+  const deleteSession = useCallback(
+    (id: string) =>
+      setState((current) => ({
+        ...current,
+        history: current.history.filter((item) => item.id !== id),
+      })),
+    [],
+  );
   const savePlan = useCallback(
     (plan: WorkoutPlan) =>
       setState((current) => ({
@@ -491,28 +350,20 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
     [],
   );
   const duplicatePlan = useCallback((id: string) => {
-    let newId: string | null = null;
-    setState((current) => {
-      const source = current.plans.find((item) => item.id === id);
-      if (!source) return current;
-      newId = `${source.id}-copy-${Date.now()}`;
-      return {
-        ...current,
-        plans: [
-          {
-            ...source,
-            id: newId,
-            name: `${source.name} copy`,
-            createdAt: Date.now(),
-            exercises: source.exercises.map((exercise) => ({
-              ...exercise,
-              id: `${exercise.id}-${Date.now()}`,
-            })),
-          },
-          ...current.plans,
-        ],
-      };
-    });
+    const source = stateRef.current.plans.find((item) => item.id === id);
+    if (!source) return null;
+    const newId = createId("plan");
+    const copy: WorkoutPlan = {
+      ...source,
+      id: newId,
+      name: `${source.name} copy`,
+      createdAt: Date.now(),
+      exercises: source.exercises.map((exercise) => ({
+        ...exercise,
+        id: createId("exercise"),
+      })),
+    };
+    setState((current) => ({ ...current, plans: [copy, ...current.plans] }));
     return newId;
   }, []);
   const importTemplate = useCallback(
@@ -595,43 +446,29 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
   const createBackup = useCallback(
     (): KineticFormBackup => ({
       app: "KineticForm",
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: new Date().toISOString(),
-      data: state,
+      data: stateRef.current,
     }),
-    [state],
-  );
-  const restoreBackup = useCallback(
-    (raw: KineticFormBackup, mode: RestoreMode) => {
-      const backup = validateBackup(raw);
-      setState((current) =>
-        mode === "replace"
-          ? migrate(backup.data)
-          : {
-              ...current,
-              displayName: backup.data.displayName || current.displayName,
-              profile: { ...current.profile, ...(backup.data.profile ?? {}) },
-              plans: mergeById(current.plans, backup.data.plans),
-              history: mergeById(current.history, backup.data.history),
-              customExercises: mergeById(
-                current.customExercises,
-                backup.data.customExercises,
-              ),
-              schedule: mergeById(current.schedule, backup.data.schedule),
-              programs: mergeById(current.programs, backup.data.programs),
-              preferences: {
-                ...current.preferences,
-                ...backup.data.preferences,
-              },
-            },
-      );
-    },
     [],
   );
+  const restoreBackup = useCallback((raw: unknown, mode: RestoreMode) => {
+    // Validate and migrate synchronously so errors reach the caller.
+    const report = restoreFromBackup(stateRef.current, raw, mode, starterPlan);
+    setState((current) =>
+      mode === "replace"
+        ? report.state
+        : restoreFromBackup(current, raw, mode, starterPlan).state,
+    );
+    return report.droppedRecords;
+  }, []);
   const value = useMemo<WorkoutContextValue>(
     () => ({
       ...state,
       hydrated,
+      storageNotices,
+      dismissStorageNotices: () => setStorageNotices([]),
+      deleteSession,
       startWorkout,
       updateSet,
       updateWorkoutNotes,
@@ -652,8 +489,10 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
       importTemplate,
       createBackup,
       restoreBackup,
-      discardWorkout: () =>
-        setState((current) => ({ ...current, activeWorkout: null })),
+      discardWorkout: () => {
+        finishingId.current = null;
+        setState((current) => ({ ...current, activeWorkout: null }));
+      },
       setDisplayName: (displayName) =>
         setState((current) => ({ ...current, displayName })),
       updateProfile: (profile, displayName) =>
@@ -731,6 +570,8 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
     [
       state,
       hydrated,
+      storageNotices,
+      deleteSession,
       startWorkout,
       updateSet,
       updateWorkoutNotes,
