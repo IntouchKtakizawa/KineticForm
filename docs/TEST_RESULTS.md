@@ -21,7 +21,7 @@ Native-only behaviour (haptics, keep-awake on device, Alert dialogs, file sharin
 | `npx tsc --noEmit` | Pass | Pass |
 | `npm run lint` (ESLint, expo config) | Pass | Pass |
 | `npx expo-doctor` | **Fail** — 1/20 checks: 17 packages out of date for SDK 58 | **Pass** — 20/20 (after `npx expo install --fix`) |
-| Unit tests | None existed | **39 passed / 39** (`npm test`, 3 suites, ~1 s) |
+| Unit tests | None existed | **41 passed / 41** (`npm test`, 3 suites, ~1 s) |
 | `expo export --platform web` | Not run | Pass (8.8 MB output; pdf.js and mammoth split into lazy chunks) |
 | `npm audit --omit=dev` | 12 vulns (9 moderate, 3 high) | Unchanged — all in build tooling (`@expo/cli`, `node-forge`, `zod`, `glob`, `uuid` via `xcode`), none in the shipped runtime bundle |
 
@@ -34,6 +34,7 @@ Native-only behaviour (haptics, keep-awake on device, Alert dialogs, file sharin
 - Backup: non-KineticForm / future-version / incomplete files rejected; v3 backup without `customExercises`/`programs` merges (previously crashed); merge never duplicates or loses sessions and never overwrites the local active workout; replace; JSON round-trip equality.
 - Units/records: kg history shown correctly in lb; unfinished and warm-up sets ignored for bests; PR only reported when an earlier best is beaten; weekly streak.
 - Persistence: corrupted data copied to a recovery key; refuses to write when storage is unreadable or a recovery copy can't be made; v2 legacy key migrated with snapshot; large-payload snapshot skipped; active-workout key precedence (including explicit `null`); typing writes only the small active key; round-trip; history written before the active workout is cleared; write failure reported and retried.
+- Security: plan records with wrongly typed or markup-bearing fields are coerced on load; the PDF export escapes cardio targets and numeric fields (no `<script>` survives).
 - Import parser: headings, sets × reps, load, rest; bare "3x10" skipped; unknown exercises flagged unmatched. CSV: quoting, formula neutralisation, unit column.
 
 ## Manual / runtime tests on web

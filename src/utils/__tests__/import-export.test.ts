@@ -1,6 +1,6 @@
-import { historyCsv } from "@/utils/export-workout";
+import { historyCsv, workoutDocumentHtml } from "@/utils/export-workout";
 import { parseWorkoutText } from "@/utils/import-parser";
-import { WorkoutSession } from "@/types/workout";
+import { WorkoutPlan, WorkoutSession } from "@/types/workout";
 
 describe("parseWorkoutText", () => {
   it("parses headings, sets, reps, load and rest", () => {
@@ -73,5 +73,34 @@ describe("historyCsv", () => {
     expect(row).toContain('"Day ""A"""');
     expect(row).toContain(`"'=HYPERLINK(""http://evil"")"`);
     expect(row.endsWith('"lb"')).toBe(true);
+  });
+});
+
+describe("workoutDocumentHtml", () => {
+  it("escapes every value, including cardio targets and numeric fields", () => {
+    const payload = "<script>alert(1)</script>";
+    const plan = {
+      id: "p",
+      name: "Plan",
+      focus: "Cardio",
+      durationMinutes: payload,
+      exercises: [
+        {
+          id: "e",
+          name: "Run",
+          muscle: "Cardio",
+          sets: 1,
+          setTarget: payload,
+          repTarget: payload,
+          restSeconds: payload,
+          suggestedWeight: 0,
+          type: "Cardio",
+          distanceKm: payload,
+        },
+      ],
+    } as unknown as WorkoutPlan;
+    const html = workoutDocumentHtml("Title", [plan]);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });
 });

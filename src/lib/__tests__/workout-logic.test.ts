@@ -293,6 +293,42 @@ describe("finishing a workout", () => {
 });
 
 describe("migration", () => {
+  it("keeps valid plans unchanged and coerces wrongly typed plan fields", () => {
+    const hostile = {
+      id: "plan-x",
+      name: "Imported",
+      focus: { evil: true },
+      durationMinutes: "<img src=x onerror=alert(1)>",
+      exercises: [
+        {
+          id: "ex-x",
+          name: "Run",
+          muscle: "Cardio",
+          sets: "3",
+          repTarget: "<script>alert(1)</script>",
+          restSeconds: 60,
+          suggestedWeight: 0,
+          type: "Cardio",
+          distanceKm: "<b>5</b>",
+          notes: ["not", "text"],
+        },
+        { id: "nameless" },
+      ],
+    };
+    const report = migrateState(
+      { schemaVersion: 5, plans: [plan, hostile] },
+      plan,
+    );
+    expect(report.state.plans[0]).toEqual(plan);
+    const imported = report.state.plans[1];
+    expect(imported.focus).toBe("");
+    expect(imported.durationMinutes).toBe(0);
+    expect(imported.exercises).toHaveLength(1);
+    expect(imported.exercises[0]).not.toHaveProperty("distanceKm");
+    expect(imported.exercises[0]).not.toHaveProperty("notes");
+    expect(imported.exercises[0].sets).toBe(1);
+  });
+
   it("keeps valid history and drops only unreadable records", () => {
     const good = session("good", 2000, [{ reps: "10", weight: "20" }]);
     const report = migrateState(

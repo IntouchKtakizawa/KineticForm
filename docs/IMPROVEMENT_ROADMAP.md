@@ -22,7 +22,7 @@ Priorities: **P0** critical failure/data loss · **P1** major bug/usability · *
 | P2 | Inline substitute picker (up to 4 options); skip/discard dialogs state what is lost |
 | P2 | History pagination, per-session delete, weekly streak, chart value labels |
 | P2 | CSV formula neutralisation + unit column; safer import matching |
-| P2 | SDK 58 dependency alignment (`expo-doctor` 20/20); Jest + 39 tests |
+| P2 | SDK 58 dependency alignment (`expo-doctor` 20/20); Jest + 41 tests |
 
 ## Next — before any public release
 

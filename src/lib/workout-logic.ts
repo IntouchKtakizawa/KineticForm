@@ -11,6 +11,7 @@ import { convertWeight, convertWeightText, WeightUnit } from "@/lib/units";
 import {
   ActiveExercise,
   ActiveWorkout,
+  Exercise,
   ExerciseDefinition,
   KineticFormBackup,
   ScheduledWorkout,
@@ -82,6 +83,77 @@ function sanitizeSet(value: unknown, index: number): SetLog | null {
   };
 }
 
+const OPTIONAL_TEXT_FIELDS = [
+  "setTarget",
+  "equipment",
+  "type",
+  "movement",
+  "purpose",
+  "notes",
+  "originalText",
+] as const;
+const OPTIONAL_NUMBER_FIELDS = ["durationMinutes", "distanceKm"] as const;
+
+/**
+ * Keeps an exercise's optional fields only when they have the right type, so
+ * data from storage or a backup file can't smuggle objects or markup-bearing
+ * values into fields the UI and exports assume are plain text or numbers.
+ */
+function optionalExerciseFields(value: UnknownRecord): Partial<Exercise> {
+  const fields: Record<string, unknown> = {};
+  for (const key of OPTIONAL_TEXT_FIELDS)
+    if (isString(value[key])) fields[key] = value[key];
+  for (const key of OPTIONAL_NUMBER_FIELDS)
+    if (isFiniteNumber(value[key])) fields[key] = value[key];
+  if (
+    value.importConfidence === "matched" ||
+    value.importConfidence === "unmatched"
+  )
+    fields.importConfidence = value.importConfidence;
+  return fields as Partial<Exercise>;
+}
+
+function sanitizePlanExercise(value: unknown): Exercise | null {
+  if (!isRecord(value) || !isString(value.name) || !value.name.trim())
+    return null;
+  return {
+    ...optionalExerciseFields(value),
+    id: isString(value.id) && value.id ? value.id : createId("exercise"),
+    name: value.name,
+    muscle: isString(value.muscle) ? value.muscle : "Other",
+    sets: isFiniteNumber(value.sets) ? value.sets : 1,
+    repTarget: isString(value.repTarget) ? value.repTarget : "",
+    restSeconds: isFiniteNumber(value.restSeconds) ? value.restSeconds : 60,
+    suggestedWeight: isFiniteNumber(value.suggestedWeight)
+      ? value.suggestedWeight
+      : 0,
+  };
+}
+
+function sanitizePlan(value: unknown): WorkoutPlan | null {
+  if (
+    !isRecord(value) ||
+    !isString(value.id) ||
+    !value.id ||
+    !isString(value.name) ||
+    !Array.isArray(value.exercises)
+  )
+    return null;
+  return {
+    id: value.id,
+    name: value.name,
+    focus: isString(value.focus) ? value.focus : "",
+    durationMinutes: isFiniteNumber(value.durationMinutes)
+      ? value.durationMinutes
+      : 0,
+    exercises: value.exercises
+      .map(sanitizePlanExercise)
+      .filter((item): item is Exercise => item !== null),
+    ...(isString(value.notes) ? { notes: value.notes } : {}),
+    ...(isFiniteNumber(value.createdAt) ? { createdAt: value.createdAt } : {}),
+  };
+}
+
 function sanitizeExercise(value: unknown): ActiveExercise | null {
   if (!isRecord(value) || !isString(value.name) || !value.name.trim())
     return null;
@@ -89,7 +161,7 @@ function sanitizeExercise(value: unknown): ActiveExercise | null {
     ? value.logs.map(sanitizeSet).filter((set): set is SetLog => set !== null)
     : [];
   return {
-    ...(value as unknown as ActiveExercise),
+    ...optionalExerciseFields(value),
     id: isString(value.id) && value.id ? value.id : createId("exercise"),
     name: value.name,
     muscle: isString(value.muscle) ? value.muscle : "Other",
@@ -174,11 +246,6 @@ export function sanitizeActive(
   };
 }
 
-const isPlan = (value: unknown): value is WorkoutPlan =>
-  isRecord(value) &&
-  isString(value.id) &&
-  isString(value.name) &&
-  Array.isArray(value.exercises);
 const hasId = <T extends { id: string }>(value: unknown): value is T =>
   isRecord(value) && isString(value.id) && Boolean(value.id);
 
@@ -226,9 +293,7 @@ export function migrateState(
   const history = dedupeById(
     list(saved.history, (item) => sanitizeSession(item, weightUnit)),
   ).sort((a, b) => b.completedAt - a.completedAt);
-  const plans = dedupeById(
-    list(saved.plans, (item) => (isPlan(item) ? item : null)),
-  );
+  const plans = dedupeById(list(saved.plans, sanitizePlan));
   const schedule = dedupeById(
     list(saved.schedule, (item) =>
       hasId<ScheduledWorkout>(item) &&

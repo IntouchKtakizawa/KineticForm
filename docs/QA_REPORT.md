@@ -40,6 +40,7 @@ Severity: **P0** critical failure/data loss · **P1** major bug/usability · **P
 | D21 | P2 | No dark mode (`userInterfaceStyle: "light"`, hard-coded palette). | code | Open |
 | D22 | P2 | Rest timer has no notification when the app is backgrounded (on-screen and haptic only). | code | Open |
 | D23 | P2 | Google Calendar requests `calendar.readonly` in addition to `calendar.events` — broader than needed for app-managed events. | code | Open (not testable without a client ID) |
+| D25 | P1 | **Script injection through the web PDF export.** A cardio target and numeric plan fields were written into the print HTML unescaped, and plan records from storage or a backup file were not type-checked. A crafted backup could run script in the app's origin (the print window is `about:blank`), with access to saved data. Found by automated security review after the first commit. | unit test | **Fixed** — plans and their exercises are sanitised field by field on load and restore; every value in the export HTML is escaped |
 | D24 | P3 | Build-tool `npm audit` findings (`@expo/cli`, `node-forge`, `zod`). Not shipped to users. | baseline | Open — wait for Expo patch releases |
 
 ## 3. Data integrity audit
@@ -62,7 +63,7 @@ Severity: **P0** critical failure/data loss · **P1** major bug/usability · **P
 - Profile data (age, height, body weight, goals) stays in local storage and in user-initiated backups.
 - Google OAuth (web only): token held in memory, not persisted; no client secret in the bundle. Scope is broader than necessary (D23).
 - Imports: PDF/DOCX parsed locally (pdf.js, mammoth); scanned PDFs are refused rather than uploaded for OCR. Backup files over 50 MB are rejected before parsing.
-- Exports escape HTML (PDF) and now neutralise CSV formulas.
+- Exports escape every value in the PDF/print HTML (D25) and neutralise CSV formulas.
 
 ## 5. Scores (0–10)
 
@@ -74,7 +75,7 @@ Scores are for the branch after fixes, with the pre-audit score in brackets.
 | User experience | **6.5** (4) | History reachable again, post-workout summary, clear destructive-action copy; Plan vs Programs tabs still overlap; web uses browser `confirm()` dialogs |
 | Workout logging efficiency | **7.5** (5) | Repeat set = 1 tap (R8), last-session values inline (R9), 48 px inputs, numeric keypad, rest timer auto-starts with −15/+30; no ± steppers or plate calculator |
 | Feature completeness | **6** (6) | Broad (schedule, programs, import, export, backup); missing supersets, per-exercise trend charts, body measurements, native calendar |
-| Reliability | **7** (3) | Three crash/loss paths fixed, all routes render, 39 tests; native platforms untested |
+| Reliability | **7** (3) | Three crash/loss paths fixed, all routes render, 41 tests; native platforms untested |
 | Data integrity | **8** (2) | Recovery copies, validation, per-session units, idempotent finish, tested backup round-trip; web quota ceiling remains |
 | Performance | **7** (5) | Per-keystroke write 2.6 KB vs 2.33 MB; history paginated; 1,000 sessions load fine on desktop Chromium; not profiled on a phone |
 | Accessibility | **5** (4) | Roles, states, unique labels, live regions, ≥44 px targets on workout controls; no dark mode/Dynamic Type check; no screen-reader testing |
