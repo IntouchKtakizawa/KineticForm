@@ -4,7 +4,7 @@ KineticForm is a mobile-first workout planning and tracking platform built with 
 
 Calendar integration is app-managed rather than two-way synchronization: KineticForm creates and updates events linked to local sessions, but edits made directly in Google Calendar do not automatically return to KineticForm.
 
-[Open the web app](https://intouchktakizawa.github.io/KineticForm/)
+[Open the web app](https://kineticform.is-cool.dev/)
 
 **Status:** personal project under active development. This is a local workout tool; data is not backed up to a cloud account. Use the versioned JSON backup before moving devices or clearing browser/app storage.
 
