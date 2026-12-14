@@ -28,6 +28,9 @@ export default function TodayScreen() {
     plans,
     schedule,
     onboardingComplete,
+    storageNotices,
+    dismissStorageNotices,
+    history,
   } = useWorkout();
   const [referenceNow] = useState(() => Date.now());
   const upcoming = schedule
@@ -70,10 +73,57 @@ export default function TodayScreen() {
       startWorkout(workout);
   }, [workout, plans, startWorkout]);
 
-  if (!hydrated || !plan)
+  const noticeBanner = storageNotices.length ? (
+    <View style={styles.noticeCard} accessibilityRole="alert">
+      <Ionicons name="warning" size={20} color={colors.danger} />
+      <View style={styles.noticeCopy}>
+        {storageNotices.map((notice) => (
+          <Text key={notice} style={styles.noticeText}>
+            {notice}
+          </Text>
+        ))}
+        <View style={styles.noticeActions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/backup" as never)}
+            style={styles.noticeButton}
+          >
+            <Text style={styles.noticeButtonText}>Backup & restore</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={dismissStorageNotices}
+            style={styles.noticeButton}
+          >
+            <Text style={styles.noticeDismiss}>Dismiss</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  ) : null;
+
+  if (!hydrated)
     return (
       <Screen>
         <Text style={styles.prompt}>Loading your workouts…</Text>
+      </Screen>
+    );
+  if (!plan)
+    return (
+      <Screen>
+        {noticeBanner}
+        <Text style={styles.greeting}>No workouts yet</Text>
+        <Text style={styles.prompt}>
+          Every saved workout was deleted. Your history is still safe. Add a
+          workout from a template or build your own.
+        </Text>
+        <View style={styles.emptyActions}>
+          <PrimaryButton
+            label="Browse workouts"
+            icon="albums"
+            onPress={() => router.push("/programs" as never)}
+          />
+        </View>
       </Screen>
     );
 
@@ -88,6 +138,8 @@ export default function TodayScreen() {
           <Text style={styles.prompt}>Ready to move?</Text>
         </View>
       </View>
+
+      {noticeBanner}
 
       <DateStrip />
 
@@ -205,6 +257,26 @@ export default function TodayScreen() {
         />
       </View>
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Workout history and progress, ${history.length} workout${history.length === 1 ? "" : "s"}`}
+        onPress={() => router.push("/progress" as never)}
+        style={styles.upcomingCard}
+      >
+        <View style={styles.upcomingIcon}>
+          <Ionicons name="stats-chart" size={20} color={colors.accent} />
+        </View>
+        <View style={styles.upcomingCopy}>
+          <Text style={styles.upcomingLabel}>HISTORY & PROGRESS</Text>
+          <Text style={styles.upcomingTitle}>
+            {history.length
+              ? `${history.length} workout${history.length === 1 ? "" : "s"} logged`
+              : "No workouts logged yet"}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+      </Pressable>
+
       <SectionHeader
         title="What you’ll do"
         action="Change"
@@ -216,6 +288,23 @@ export default function TodayScreen() {
 }
 
 const styles = StyleSheet.create({
+  noticeCard: {
+    marginTop: 13,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    gap: 10,
+  },
+  noticeCopy: { flex: 1, gap: 6 },
+  noticeText: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  noticeActions: { flexDirection: "row", gap: 16 },
+  noticeButton: { minHeight: 44, justifyContent: "center" },
+  noticeButtonText: { color: colors.accent, fontSize: 14, fontWeight: "900" },
+  noticeDismiss: { color: colors.textMuted, fontSize: 14, fontWeight: "800" },
+  emptyActions: { marginTop: spacing.lg },
   helloRow: { flexDirection: "row", alignItems: "center" },
   helloIcon: {
     width: 54,

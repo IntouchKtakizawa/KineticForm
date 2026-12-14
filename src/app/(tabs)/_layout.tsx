@@ -81,7 +81,6 @@ export default function TabLayout() {
           ),
         }}
       />
-      <Tabs.Screen name="progress" options={{ href: null }} />
     </Tabs>
   );
 }
@@ -94,5 +93,5 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
     paddingTop: 8,
   },
-  label: { fontSize: 9, fontWeight: "800", marginTop: 2 },
+  label: { fontSize: 11, fontWeight: "800", marginTop: 2 },
 });

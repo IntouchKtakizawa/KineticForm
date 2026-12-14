@@ -1,9 +1,21 @@
 import { Ionicons } from "@expo/vector-icons";
-import { StyleSheet, Text, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Screen, SectionHeader } from "@/components/ui";
 import { colors, radius, spacing } from "@/constants/theme";
+import { formatNumber } from "@/lib/numbers";
+import {
+  bestSetsByExercise,
+  personalRecordsFor,
+  sessionVolumeIn,
+  weeklyStreak,
+} from "@/lib/workout-logic";
 import { useWorkout } from "@/store/workout-store";
+import { confirmAction } from "@/utils/alerts";
+
+const PAGE = 20;
 
 function formatDate(timestamp: number) {
   return new Date(timestamp).toLocaleDateString("en-US", {
@@ -13,7 +25,10 @@ function formatDate(timestamp: number) {
 }
 
 export default function ProgressScreen() {
-  const { history, schedule, weightUnit } = useWorkout();
+  const { history, schedule, weightUnit, deleteSession } = useWorkout();
+  const { finished } = useLocalSearchParams<{ finished?: string }>();
+  const [visible, setVisible] = useState(PAGE);
+  const [dismissedSummary, setDismissedSummary] = useState(false);
   const totalSets = history.reduce(
     (sum, session) => sum + session.completedSets,
     0,
@@ -22,10 +37,10 @@ export default function ProgressScreen() {
     history.reduce((sum, session) => sum + session.durationSeconds, 0) / 60,
   );
   const recent = history.slice(0, 8).reverse();
-  const maxVolume = Math.max(
-    1,
-    ...recent.map((session) => session.totalVolume),
+  const recentVolumes = recent.map((session) =>
+    sessionVolumeIn(session, weightUnit),
   );
+  const maxVolume = Math.max(1, ...recentVolumes);
   const completedPlanned = history.filter(
     (session) => session.scheduledWorkoutId,
   ).length;
@@ -33,19 +48,50 @@ export default function ProgressScreen() {
     completedPlanned +
     schedule.filter((item) => !item.optional && item.status !== "completed")
       .length;
-  const bestSet = history
-    .flatMap((session) => session.exercises)
-    .flatMap((exercise) =>
-      exercise.logs.map((set) => ({
-        name: exercise.name,
-        weight: Number(set.weight) || 0,
-        reps: Number(set.reps) || 0,
-      })),
+  const bestSet = useMemo(() => {
+    let top: { name: string; weight: number; reps: number } | null = null;
+    bestSetsByExercise(history, weightUnit).forEach((set) => {
+      if (!top || set.weight > top.weight)
+        top = { name: set.exerciseName, weight: set.weight, reps: set.reps };
+    });
+    return top as { name: string; weight: number; reps: number } | null;
+  }, [history, weightUnit]);
+  const streak = useMemo(() => weeklyStreak(history), [history]);
+  const justFinished =
+    !dismissedSummary && finished
+      ? history.find((session) => session.id === finished)
+      : undefined;
+  const records = useMemo(
+    () =>
+      justFinished ? personalRecordsFor(justFinished, history, weightUnit) : [],
+    [justFinished, history, weightUnit],
+  );
+
+  const removeSession = async (id: string, name: string) => {
+    if (
+      await confirmAction({
+        title: `Delete “${name}” from history?`,
+        message:
+          "This permanently removes the session and its sets from this device. Download a backup first if you might want it back.",
+        confirmText: "Delete",
+        destructive: true,
+      })
     )
-    .sort((a, b) => b.weight - a.weight)[0];
+      deleteSession(id);
+  };
 
   return (
     <Screen>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        onPress={() =>
+          router.canGoBack() ? router.back() : router.replace("/")
+        }
+        style={styles.back}
+      >
+        <Ionicons name="arrow-back" size={22} color={colors.text} />
+      </Pressable>
       <View style={styles.titleIcon}>
         <Text style={styles.trophy}>🏆</Text>
       </View>
@@ -53,6 +99,42 @@ export default function ProgressScreen() {
       <Text style={styles.subtitle}>
         Every workout counts. Look what you’ve done!
       </Text>
+
+      {justFinished ? (
+        <View style={styles.finishedCard} accessibilityLiveRegion="polite">
+          <View style={styles.finishedTop}>
+            <Text style={styles.finishedEyebrow}>WORKOUT SAVED</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss workout summary"
+              onPress={() => setDismissedSummary(true)}
+              hitSlop={12}
+            >
+              <Ionicons name="close" size={20} color={colors.textMuted} />
+            </Pressable>
+          </View>
+          <Text style={styles.finishedTitle}>{justFinished.name}</Text>
+          <Text style={styles.finishedStats}>
+            {Math.round(justFinished.durationSeconds / 60)} min ·{" "}
+            {justFinished.completedSets} sets ·{" "}
+            {sessionVolumeIn(justFinished, weightUnit).toLocaleString()}{" "}
+            {weightUnit} volume
+          </Text>
+          {records.length ? (
+            records.map((record) => (
+              <Text key={record.exerciseName} style={styles.recordLine}>
+                🏆 {record.exerciseName}: {formatNumber(record.weight)}{" "}
+                {weightUnit} × {record.reps} (was{" "}
+                {formatNumber(record.previousWeight)} × {record.previousReps})
+              </Text>
+            ))
+          ) : (
+            <Text style={styles.finishedNote}>
+              No new personal bests this time — consistency is what builds them.
+            </Text>
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.summaryGrid}>
         <View style={[styles.summaryCard, styles.purpleCard]}>
@@ -82,17 +164,28 @@ export default function ProgressScreen() {
       >
         {recent.length ? (
           <View style={styles.chart}>
-            {recent.map((session) => (
-              <View key={session.id} style={styles.barColumn}>
+            {recent.map((session, index) => (
+              <View
+                key={session.id}
+                style={styles.barColumn}
+                accessible
+                accessibilityLabel={`${formatDate(session.completedAt)}: ${recentVolumes[index]} ${weightUnit}`}
+              >
+                <Text style={styles.barValue}>
+                  {recentVolumes[index] >= 1000
+                    ? `${Math.round(recentVolumes[index] / 100) / 10}k`
+                    : recentVolumes[index] || ""}
+                </Text>
                 <View
                   style={[
                     styles.bar,
                     {
                       height: Math.max(
-                        8,
-                        (session.totalVolume / maxVolume) * 100,
+                        4,
+                        (recentVolumes[index] / maxVolume) * 100,
                       ),
                     },
+                    !recentVolumes[index] && styles.barEmpty,
                   ]}
                 />
                 <Text style={styles.barLabel}>
@@ -114,17 +207,19 @@ export default function ProgressScreen() {
 
       <View style={styles.insightRow}>
         <View style={styles.insight}>
-          <Text style={styles.insightValue}>
-            {completedPlanned}/{planned}
+          <Text style={styles.insightValue}>{streak}</Text>
+          <Text style={styles.insightLabel}>
+            week{streak === 1 ? "" : "s"} in a row with a workout
           </Text>
-          <Text style={styles.insightLabel}>planned sessions completed</Text>
         </View>
         <View style={styles.insight}>
           <Text style={styles.insightValue}>
-            {bestSet?.weight ? `${bestSet.weight} ${weightUnit}` : "—"}
+            {bestSet?.weight
+              ? `${formatNumber(bestSet.weight)} ${weightUnit}`
+              : "—"}
           </Text>
           <Text style={styles.insightLabel}>
-            {bestSet?.name ?? "No loaded sets yet"}
+            {bestSet ? `Heaviest: ${bestSet.name}` : "No loaded sets yet"}
             {bestSet?.reps ? ` × ${bestSet.reps}` : ""}
           </Text>
         </View>
@@ -143,7 +238,7 @@ export default function ProgressScreen() {
             </Text>
           </View>
         ) : null}
-        {history.map((session, index) => (
+        {history.slice(0, visible).map((session, index) => (
           <View key={session.id} style={styles.historyRow}>
             <View
               style={[styles.historyIcon, index === 0 && styles.latestIcon]}
@@ -167,15 +262,104 @@ export default function ProgressScreen() {
                 </Text>
               ) : null}
             </View>
-            {index === 0 ? <Text style={styles.latest}>Newest</Text> : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${session.name} from history`}
+              onPress={() => removeSession(session.id, session.name)}
+              hitSlop={8}
+              style={styles.deleteButton}
+            >
+              <Ionicons
+                name="trash-outline"
+                size={18}
+                color={colors.textMuted}
+              />
+            </Pressable>
           </View>
         ))}
+        {history.length > visible ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setVisible((count) => count + PAGE)}
+            style={styles.moreButton}
+          >
+            <Text style={styles.moreText}>
+              Show more ({history.length - visible} older)
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
+      {completedPlanned || planned ? (
+        <Text style={styles.chartNote}>
+          {completedPlanned} of {planned} planned sessions completed.
+        </Text>
+      ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  back: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+    marginBottom: spacing.md,
+  },
+  finishedCard: {
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: colors.success,
+  },
+  finishedTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  finishedEyebrow: {
+    color: colors.success,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  finishedTitle: {
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: "900",
+    marginTop: 6,
+  },
+  finishedStats: { color: colors.textMuted, fontSize: 14, marginTop: 4 },
+  finishedNote: { color: colors.textMuted, fontSize: 13, marginTop: 10 },
+  recordLine: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: "800",
+    marginTop: 8,
+  },
+  barValue: {
+    color: colors.textMuted,
+    fontSize: 10,
+    fontWeight: "800",
+    marginBottom: 3,
+  },
+  barEmpty: { backgroundColor: colors.line },
+  deleteButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  moreButton: {
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  moreText: { color: colors.accent, fontSize: 14, fontWeight: "800" },
   titleIcon: {
     width: 58,
     height: 58,

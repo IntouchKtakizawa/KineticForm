@@ -62,14 +62,25 @@ Direct Google Calendar OAuth is implemented for the web build. Native Calendar s
 ```bash
 npm run typecheck
 npm run lint
+npm test
 npx expo-doctor
 ```
+
+`npm test` runs the Jest suite (`jest-expo` preset) covering workout logging, persistence, migration, backup/restore, import parsing and CSV export. See `docs/TEST_RESULTS.md` for the latest results and `docs/QA_REPORT.md` for the audit.
+
+## Data safety
+
+- Damaged saved data is copied to a `@kineticform/recovery-<timestamp>` key and the app shows a warning instead of overwriting it.
+- Before a schema upgrade the original payload is kept once as `@kineticform/pre-migration-v<n>`.
+- The in-progress workout is stored separately (`@kineticform/active-workout-v1`) so logging a set does not rewrite the whole history.
+- Each workout records the weight unit it was logged in, so switching kg/lb converts history instead of relabelling it.
 
 ## Structure
 
 - `src/app` — Expo Router screens and navigation
 - `src/components` — reusable interface components
-- `src/store` — local workout state and persistence
+- `src/store` — React state wiring for the workout store
+- `src/lib` — pure, unit-tested workout, migration, backup and persistence logic
 - `src/data` — exercise catalog and workout templates
 - `src/types` — shared workout data types
 - `src/constants` — visual design tokens

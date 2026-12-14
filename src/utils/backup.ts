@@ -14,8 +14,11 @@ export async function downloadBackup(backup: KineticFormBackup) {
     const link = document.createElement("a");
     link.href = url;
     link.download = filename;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    // Revoking synchronously can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
     return;
   }
   const file = new File(Paths.cache, filename);

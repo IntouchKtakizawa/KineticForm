@@ -3,8 +3,13 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@/*": ["./src/*"]
-    }
+      "@/*": [
+        "./src/*"
+      ]
+    },
+    "types": [
+      "jest"
+    ]
   },
   "include": [
     "src/**/*.ts",
@@ -12,5 +17,8 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],
-  "exclude": ["work", "node_modules"]
+  "exclude": [
+    "work",
+    "node_modules"
+  ]
 }
