@@ -32,7 +32,7 @@ Calendar integration is app-managed rather than two-way synchronization: Kinetic
 
 ## Google Calendar setup
 
-Direct Google Calendar sync uses Google Identity Services in the web build. Create a Google OAuth 2.0 Web client, enable the Google Calendar API, add `https://intouchktakizawa.github.io` as an authorized JavaScript origin, then build with:
+Direct Google Calendar sync uses Google Identity Services in the web build. Create a Google OAuth 2.0 Web client, enable the Google Calendar API, add `https://kineticform.is-cool.dev` as an authorized JavaScript origin, then build with:
 
 ```bash
 EXPO_PUBLIC_GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com" npm run build:web

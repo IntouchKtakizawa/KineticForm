@@ -34,8 +34,7 @@
       "expo-font"
     ],
     "experiments": {
-      "typedRoutes": true,
-      "baseUrl": "/KineticForm"
+      "typedRoutes": true
     }
   }
 }
